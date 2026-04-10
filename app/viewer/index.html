@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=yes">
+<title>Shepit — Live Subtitles</title>
+<style>
+  :root {
+    --bg: #0b0b10;
+    --bg-elev: #15151c;
+    --bg-live: #0e1218;
+    --fg: #f5f5f7;
+    --fg-dim: #888893;
+    --accent-uk: #ffd43b;
+    --accent-de: #74c0fc;
+    --ok: #51cf66;
+    --warn: #ffa94d;
+    --error: #ff6b6b;
+    --border: #22222a;
+    --border-live: #2a3540;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: -apple-system, "Segoe UI", "Inter", system-ui, sans-serif;
+    height: 100vh;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    flex: 0 0 auto;
+    padding: 0.75rem 1.5rem;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 0.85rem;
+    color: var(--fg-dim);
+  }
+  .brand { font-weight: 600; letter-spacing: 0.02em; color: var(--fg); }
+  .brand-sub { color: var(--fg-dim); margin-left: 0.5rem; font-weight: 400; }
+  .status { display: flex; align-items: center; gap: 0.5rem; }
+  .dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--fg-dim);
+    transition: background 0.2s;
+  }
+  .dot.connected { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+  .dot.error { background: var(--error); }
+
+  .container {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  /* Confirmed history: top, scrollable, persistent */
+  .confirmed {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    padding: 1.5rem 3rem 0.5rem;
+    overflow-y: auto;
+    overflow-x: hidden;
+    gap: 1.5rem;
+    scroll-behavior: smooth;
+    /* Subtle scrollbar */
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-live) transparent;
+  }
+  .confirmed::-webkit-scrollbar { width: 8px; }
+  .confirmed::-webkit-scrollbar-track { background: transparent; }
+  .confirmed::-webkit-scrollbar-thumb { background: var(--border-live); border-radius: 4px; }
+  .new-msg-pill {
+    position: absolute;
+    bottom: calc(35vh + 1rem);
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--accent-de);
+    color: var(--bg);
+    padding: 0.4rem 0.9rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+    border: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 10;
+  }
+  .new-msg-pill[hidden] { display: none; }
+  .empty {
+    margin: auto;
+    color: var(--fg-dim);
+    font-size: 1.25rem;
+    text-align: center;
+  }
+  .utterance {
+    opacity: 0;
+    transform: translateY(8px);
+    transition: opacity 0.4s ease-out, transform 0.4s ease-out;
+  }
+  .utterance.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  .utterance.fading {
+    opacity: 0.45;
+  }
+  .meta {
+    font-size: 0.7rem;
+    color: var(--fg-dim);
+    margin-bottom: 0.3rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+  .meta .arrow { margin: 0 0.4rem; color: var(--fg-dim); }
+  .lang-uk { color: var(--accent-uk); }
+  .lang-de { color: var(--accent-de); }
+  .source {
+    font-size: 1.25rem;
+    line-height: 1.4;
+    color: var(--fg-dim);
+    margin-bottom: 0.4rem;
+  }
+  .translation {
+    font-size: 2rem;
+    line-height: 1.3;
+    font-weight: 600;
+    color: var(--fg);
+  }
+
+  /* Live zone: bottom, distinct background */
+  .live {
+    flex: 0 0 auto;
+    background: var(--bg-live);
+    border-top: 1px solid var(--border-live);
+    padding: 1.25rem 3rem 1.5rem;
+    min-height: 35vh;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    transition: opacity 0.2s;
+  }
+  .live.idle { opacity: 0.45; }
+  .live-header {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: 0.7rem;
+    color: var(--fg-dim);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  .pulse {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--ok);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.3; transform: scale(1); }
+    50% { opacity: 1; transform: scale(1.4); }
+  }
+  .live.idle .pulse { animation: none; opacity: 0.3; }
+  .live-source {
+    font-size: 1.4rem;
+    line-height: 1.4;
+    color: var(--fg-dim);
+    min-height: 1.4em;
+  }
+  .live-translation {
+    font-size: 2.2rem;
+    line-height: 1.3;
+    font-weight: 600;
+    color: var(--fg);
+    min-height: 1.3em;
+  }
+
+  @media (max-width: 768px) {
+    .confirmed { padding: 1rem 1.25rem 0.5rem; gap: 1rem; }
+    .live { padding: 1rem 1.25rem; min-height: 30vh; }
+    .source { font-size: 0.95rem; }
+    .translation { font-size: 1.4rem; }
+    .live-source { font-size: 1rem; }
+    .live-translation { font-size: 1.5rem; }
+    header { font-size: 0.75rem; padding: 0.5rem 1rem; }
+  }
+  @media (min-width: 1600px) {
+    .source { font-size: 1.6rem; }
+    .translation { font-size: 2.6rem; }
+    .live-source { font-size: 1.8rem; }
+    .live-translation { font-size: 3rem; }
+    .confirmed { padding: 2rem 5rem 1rem; }
+    .live { padding: 1.5rem 5rem 2rem; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <div>
+      <span class="brand">Shepit</span>
+      <span class="brand-sub">live subtitles · UK ↔ DE</span>
+    </div>
+    <div class="status">
+      <span class="dot" id="dot"></span>
+      <span id="status-text">connecting…</span>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="confirmed" id="confirmed">
+      <div class="empty" id="empty">… waiting for speech …</div>
+    </div>
+    <button class="new-msg-pill" id="new-msg-pill" hidden>↓ jump to latest</button>
+    <div class="live idle" id="live">
+      <div class="live-header">
+        <span class="pulse"></span>
+        <span id="live-direction">live</span>
+      </div>
+      <div class="live-source" id="live-source"></div>
+      <div class="live-translation" id="live-translation"></div>
+    </div>
+  </div>
+
+<script>
+"use strict";
+
+const WS_PORT = 9000;
+const STICK_TO_BOTTOM_THRESHOLD_PX = 60;
+
+const confirmedEl = document.getElementById('confirmed');
+const emptyEl = document.getElementById('empty');
+const dotEl = document.getElementById('dot');
+const statusEl = document.getElementById('status-text');
+const liveEl = document.getElementById('live');
+const liveSourceEl = document.getElementById('live-source');
+const liveTranslationEl = document.getElementById('live-translation');
+const liveDirectionEl = document.getElementById('live-direction');
+const newMsgPill = document.getElementById('new-msg-pill');
+
+let ws = null;
+let reconnectTimer = null;
+let liveActiveDirection = null;  // 'uk' or 'de'
+
+function setStatus(state, text) {
+  dotEl.className = 'dot' + (state ? ' ' + state : '');
+  statusEl.textContent = text;
+}
+
+function escapeHtml(s) {
+  return String(s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function connect() {
+  const host = location.hostname || 'localhost';
+  const url = `ws://${host}:${WS_PORT}`;
+  setStatus('', 'connecting to ' + url + ' …');
+  try {
+    ws = new WebSocket(url);
+  } catch (e) {
+    setStatus('error', 'WebSocket error: ' + e.message);
+    scheduleReconnect();
+    return;
+  }
+  ws.onopen = () => {
+    setStatus('connected', 'connected');
+    if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
+  };
+  ws.onclose = () => {
+    setStatus('', 'disconnected — retrying…');
+    scheduleReconnect();
+  };
+  ws.onerror = () => { setStatus('error', 'connection error'); };
+  ws.onmessage = (ev) => {
+    try {
+      const msg = JSON.parse(ev.data);
+      switch (msg.type) {
+        case 'partial_source':     handlePartialSource(msg); break;
+        case 'partial_translation': handlePartialTranslation(msg); break;
+        case 'utterance':          handleCommitted(msg); break;
+        case 'hello':              break;
+      }
+    } catch (e) { console.error('parse error', e); }
+  };
+}
+
+function scheduleReconnect() {
+  if (reconnectTimer) return;
+  reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, 1500);
+}
+
+function setLiveActive(srcLang, tgtLang) {
+  liveEl.classList.remove('idle');
+  liveActiveDirection = srcLang;
+  const srcCls = 'lang-' + srcLang;
+  const tgtCls = 'lang-' + tgtLang;
+  liveDirectionEl.innerHTML =
+    `<span class="${srcCls}">${srcLang.toUpperCase()}</span> → <span class="${tgtCls}">${tgtLang.toUpperCase()}</span> · live`;
+  liveSourceEl.className = 'live-source ' + srcCls;
+  liveTranslationEl.className = 'live-translation ' + tgtCls;
+}
+
+function clearLive() {
+  liveEl.classList.add('idle');
+  liveSourceEl.textContent = '';
+  liveTranslationEl.textContent = '';
+  liveDirectionEl.textContent = 'live';
+  liveActiveDirection = null;
+}
+
+function handlePartialSource(msg) {
+  setLiveActive(msg.src_lang, msg.tgt_lang);
+  liveSourceEl.textContent = msg.text;
+}
+
+function handlePartialTranslation(msg) {
+  // Only update if this matches the currently-active live direction
+  if (liveActiveDirection && liveActiveDirection !== msg.src_lang) return;
+  liveTranslationEl.textContent = msg.tgt_text;
+}
+
+function isAtBottom() {
+  return confirmedEl.scrollTop + confirmedEl.clientHeight
+       >= confirmedEl.scrollHeight - STICK_TO_BOTTOM_THRESHOLD_PX;
+}
+
+function scrollToBottom() {
+  confirmedEl.scrollTop = confirmedEl.scrollHeight;
+  newMsgPill.hidden = true;
+}
+
+confirmedEl.addEventListener('scroll', () => {
+  if (isAtBottom()) newMsgPill.hidden = true;
+});
+
+newMsgPill.addEventListener('click', scrollToBottom);
+
+function handleCommitted(msg) {
+  if (emptyEl && emptyEl.parentNode) emptyEl.remove();
+
+  // If the committed direction matches the live zone direction, clear live
+  if (liveActiveDirection === msg.src_lang || !liveActiveDirection) {
+    clearLive();
+  }
+
+  const wasAtBottom = isAtBottom();
+
+  const div = document.createElement('div');
+  div.className = 'utterance';
+  const srcCls = 'lang-' + msg.src_lang;
+  const tgtCls = 'lang-' + msg.tgt_lang;
+
+  div.innerHTML = `
+    <div class="meta">
+      <span>${escapeHtml(msg.timestamp || '')}</span>
+      <span class="arrow">·</span>
+      <span class="${srcCls}">${msg.src_lang.toUpperCase()}</span>
+      <span class="arrow">→</span>
+      <span class="${tgtCls}">${msg.tgt_lang.toUpperCase()}</span>
+    </div>
+    <div class="source ${srcCls}">${escapeHtml(msg.src_text)}</div>
+    <div class="translation ${tgtCls}">${escapeHtml(msg.tgt_text || '')}</div>
+  `;
+  confirmedEl.appendChild(div);
+
+  // Highlight only the most recent (newest) by un-fading it; nothing else changes
+  const all = confirmedEl.querySelectorAll('.utterance');
+  all.forEach((u, i) => {
+    if (i < all.length - 1) u.classList.add('fading');
+    else u.classList.remove('fading');
+  });
+
+  requestAnimationFrame(() => div.classList.add('visible'));
+
+  // Stick-to-bottom: if user was at bottom, scroll to keep them there.
+  // If user scrolled up to read history, leave them alone but show a pill to jump back.
+  if (wasAtBottom) {
+    // Wait for the new element to lay out before scrolling
+    requestAnimationFrame(() => scrollToBottom());
+  } else {
+    newMsgPill.hidden = false;
+  }
+}
+
+connect();
+</script>
+</body>
+</html>
